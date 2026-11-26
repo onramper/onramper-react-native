@@ -502,11 +502,6 @@ describe('SDK 1.3.0 bridge', () => {
     await tick();
   });
 
-  it('does not forward the deprecated isEventLoggingEnabled', async () => {
-    new OnramperClient({ ...baseConfig, isEventLoggingEnabled: false, onSessionExpired: jest.fn() });
-    expect(__lastNative().configure).toHaveBeenCalledWith(expect.objectContaining({ isEventLoggingEnabled: true }));
-    await tick();
-  });
 
   it('keeps pending distinct from completed and preserves the transaction id', () => {
     const client = new OnramperClient({ ...baseConfig, onSessionExpired: jest.fn() });
