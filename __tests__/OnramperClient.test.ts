@@ -493,12 +493,18 @@ describe('SDK 1.3.0 bridge', () => {
     expect(logHandler).not.toHaveBeenCalled();
   });
 
-  it('leaves logging opt-in and forwards explicit telemetry settings', async () => {
+  it('leaves logging opt-in and forwards explicit console logging settings', async () => {
     new OnramperClient({ ...baseConfig, onSessionExpired: jest.fn() });
     expect(__lastNative().setLogListener).not.toHaveBeenCalled();
-    expect(__lastNative().configure).toHaveBeenCalledWith(expect.objectContaining({ isEventLoggingEnabled: false, isEventConsoleLoggingEnabled: false }));
-    new OnramperClient({ ...baseConfig, isEventLoggingEnabled: true, isEventConsoleLoggingEnabled: true, onSessionExpired: jest.fn() });
-    expect(__lastNative().configure).toHaveBeenCalledWith(expect.objectContaining({ isEventLoggingEnabled: true, isEventConsoleLoggingEnabled: true }));
+    expect(__lastNative().configure).toHaveBeenCalledWith(expect.objectContaining({ isEventConsoleLoggingEnabled: false }));
+    new OnramperClient({ ...baseConfig, isEventConsoleLoggingEnabled: true, onSessionExpired: jest.fn() });
+    expect(__lastNative().configure).toHaveBeenCalledWith(expect.objectContaining({ isEventConsoleLoggingEnabled: true }));
+    await tick();
+  });
+
+  it('does not forward the deprecated isEventLoggingEnabled', async () => {
+    new OnramperClient({ ...baseConfig, isEventLoggingEnabled: false, onSessionExpired: jest.fn() });
+    expect(__lastNative().configure).toHaveBeenCalledWith(expect.objectContaining({ isEventLoggingEnabled: true }));
     await tick();
   });
 

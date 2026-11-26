@@ -113,7 +113,6 @@ final class HybridOnramperNitro: HybridOnramperNitroSpec {
         OnramperLog.systemHandler(record)
         relay.emit(record)
       },
-      isEventLoggingEnabled: config.isEventLoggingEnabled,
       isEventConsoleLoggingEnabled: config.isEventConsoleLoggingEnabled,
       sessionExpirationHandler: { [weak self] in
         guard let self, let handler = self.withCallbacks({ $0.sessionHandler }) else {

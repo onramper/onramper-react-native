@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Deprecated
+
+- `OnramperConfiguration.isEventLoggingEnabled` is ignored: checkout telemetry
+  is always on and controlled by Onramper. The field stays for compatibility;
+  remove it from your configuration.
+
 ## [1.6.0]
 
 Wraps `OnramperSDK@1.6.0` from the public

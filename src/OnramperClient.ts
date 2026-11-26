@@ -117,7 +117,8 @@ export class OnramperClient {
         environment: config.environment,
         theme: config.theme ?? 'system',
         logLevel: config.logLevel ?? 'off',
-        isEventLoggingEnabled: config.isEventLoggingEnabled ?? false,
+        // Ignored by the bridge; kept so the Nitro spec stays unchanged.
+        isEventLoggingEnabled: true,
         isEventConsoleLoggingEnabled: config.isEventConsoleLoggingEnabled ?? false,
       })
       .catch((e: unknown) => {

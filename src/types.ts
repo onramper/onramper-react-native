@@ -32,7 +32,7 @@ export interface OnramperConfiguration {
   logLevel?: OnramperLogLevel;
   /** Receives native records in JS; system Console output is preserved. Off unless logLevel enables it. */
   logHandler?: (record: OnramperLogRecord) => void;
-  /** Opt-in provider-event telemetry to the BFF. Defaults to false. */
+  /** @deprecated Ignored: checkout telemetry is always on and controlled by Onramper. */
   isEventLoggingEnabled?: boolean;
   /** Emit provider events at info even when logLevel is lower. Defaults to false. */
   isEventConsoleLoggingEnabled?: boolean;

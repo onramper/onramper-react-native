@@ -18,7 +18,7 @@ Passed to `new OnramperClient(...)`.
 | `theme` | `OnramperTheme?` | No | `'system'` (default) \| `'light'` \| `'dark'`. |
 | `logLevel` | `OnramperLogLevel?` | No | `'off'` (default) \| `'error'` \| `'info'` \| `'debug'`. |
 | `logHandler` | `(record: OnramperLogRecord) => void` | No | Native SDK records delivered in JS; Console output is preserved. |
-| `isEventLoggingEnabled` | `boolean` | No | BFF provider-event telemetry; default false. |
+| `isEventLoggingEnabled` | `boolean` | No | **Deprecated, ignored.** Checkout telemetry is always on and controlled by Onramper. |
 | `isEventConsoleLoggingEnabled` | `boolean` | No | Provider events at info even below that log level; default false. |
 | `onSessionExpired` | `() => SessionCredentials \| Promise<SessionCredentials>` | Yes | Called when the session must be re-bootstrapped; return fresh credentials. Throw/reject to signal none are available. |
 
