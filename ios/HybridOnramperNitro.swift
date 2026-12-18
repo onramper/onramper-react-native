@@ -1,7 +1,7 @@
 import Combine
 import Foundation
 import NitroModules
-import OnramperSDK
+@_spi(OnramperWrapper) import OnramperSDK
 #if ONRAMPER_STRIPE
 import OnramperStripe
 #endif
@@ -103,7 +103,7 @@ final class HybridOnramperNitro: HybridOnramperNitroSpec {
     }()
 
     let relay = logRelay
-    let swiftConfig = OnramperConfiguration(
+    var swiftConfig = OnramperConfiguration(
       apiKey: config.apiKey,
       clientId: config.clientId,
       environment: environment,
@@ -127,6 +127,10 @@ final class HybridOnramperNitro: HybridOnramperNitroSpec {
         return SessionCredentials(sessionId: creds.sessionId, sessionToken: creds.sessionToken)
       }
     )
+
+    // Diagnostics only: the SDK sends X-Onramper-Wrapper: rn-<package version>.
+    // onramperWrapperVersion is written by the podspec at pod install.
+    swiftConfig.wrapper = OnramperWrapperInfo(kind: .reactNative, version: onramperWrapperVersion)
 
     let newClient = OnramperClient(configuration: swiftConfig)
     try lifetime.checkActive()
