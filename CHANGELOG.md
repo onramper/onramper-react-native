@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.6.1]
+
+Wraps `OnramperSDK@1.6.1` from the public
+[`onramper-ios`](https://github.com/onramper/onramper-ios) Swift package. See
+[OnramperSDK for iOS 1.6.1](https://github.com/onramper/onramper-ios/releases/tag/v1.6.1).
+
+### Added
+
+- **Onramper can tell React Native apps apart in its diagnostics.** The iOS
+  SDK now sends this package's version with each checkout request (for
+  example `rn-1.6.1`). Nothing to configure, and no API change. Run
+  `pod install` after upgrading, as for every release: the version is written
+  then. In the SDK's logs, `client.configured` carries the same `wrapper`
+  value.
+
 ## [1.6.0]
 
 Wraps `OnramperSDK@1.6.0` from the public

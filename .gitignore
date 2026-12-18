@@ -9,6 +9,8 @@ yarn-error.log
 # Native
 ios/build/
 ios/Pods/
+# Written by OnramperReactNative.podspec at pod install
+ios/generated/
 
 # Expo example app
 example-expo/node_modules/
