@@ -4,15 +4,28 @@ name: Release
 # that embeds a new Core SDK usually has the Core SDK's version (1.6.1 on
 # 1.6.1); a Wrapper-only fix is the next patch on the same Core SDK (1.6.2 on
 # 1.6.1). See CONTRIBUTING.md "Releasing".
+#
+# Always run from master; `source_ref` picks what is released:
+# - master, X.Y.Z: npm `latest`, release commit on master;
+# - master, X.Y.Z-rc.N (Release candidate): npm `next`, GitHub prerelease;
+# - release/X.Y, X.Y.Z (Backport): npm `release-X.Y`, release commit on
+#   release/X.Y. npm `latest` is untouched.
+# GitHub releases of Backports and Release candidates are not marked latest.
+# The release tooling (version checks, notes, Compatibility matrix) comes from
+# this workflow's commit; the code, its build and its packaging from source_ref.
 
 on:
   workflow_dispatch:
     inputs:
+      source_ref:
+        description: 'What to release: master, or release/X.Y for a Backport'
+        required: true
+        default: 'master'
       ios-version:
         description: 'Core SDK (onramper-ios) version to embed, e.g. 1.6.1'
         required: true
       version:
-        description: 'Wrapper version to release, e.g. 1.6.2: same major.minor as the Core SDK'
+        description: 'Wrapper version to release, e.g. 1.6.2 or 1.7.0-rc.1: same major.minor as the Core SDK'
         required: true
       headless-api:
         description: 'Compatibility matrix "Headless API" cell (blank: same as the previous release)'
@@ -29,9 +42,24 @@ jobs:
       contents: write
       id-token: write
     steps:
+      # A release branch cut from an old tag carries an old release.yml; only
+      # this one knows Backports.
+      - name: Refuse unless run from master
+        if: github.ref != 'refs/heads/master'
+        run: |
+          echo "::error::Run the Release workflow from master; pick what to release with source_ref."
+          exit 1
+
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.inputs.source_ref }}
           fetch-depth: 0
+      # This workflow's own release tooling, whatever source_ref carries.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: .release-tools
+          sparse-checkout: scripts
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -59,31 +87,61 @@ jobs:
             echo "Version ${VERSION} already on npm."; exit 1
           fi
 
-      # Refuses a Wrapper version without the Core SDK's major.minor, and a
-      # CHANGELOG entry that doesn't name the Core SDK (`OnramperSDK@<version>`).
-      # Sets package.json version and onramperIOS.version, writes the release
-      # notes, and decides the npm dist-tag.
-      - name: Check versions + bump package.json
+      # Decides the npm dist-tag, the branch the release commit goes to and the
+      # GitHub release flags (scripts/release.js planRelease), and refuses a
+      # Wrapper version without the Core SDK's major.minor, a CHANGELOG entry
+      # that doesn't name the Core SDK (`OnramperSDK@<version>`), a release
+      # from master below npm latest, and a release/X.Y that isn't an older
+      # line. Sets package.json version (and onramperIOS.version) and writes
+      # the release notes.
+      - name: Plan the release + bump package.json
         id: ver
         env:
+          SOURCE_REF: ${{ github.event.inputs.source_ref }}
           VERSION: ${{ github.event.inputs.version }}
           IOS_VERSION: ${{ github.event.inputs.ios-version }}
-        run: node scripts/release.js prepare --version "$VERSION" --core "$IOS_VERSION" --notes "$RUNNER_TEMP/release-notes.md"
+        run: |
+          NPM_LATEST=$(npm view @onramper/onramper-react-native dist-tags.latest)
+          node .release-tools/scripts/release.js prepare \
+            --source-ref "$SOURCE_REF" --version "$VERSION" --core "$IOS_VERSION" \
+            --npm-latest "$NPM_LATEST" --notes "$RUNNER_TEMP/release-notes.md"
 
       - name: Install dependencies
         run: npm ci
 
-      # The podspec pins onramper-ios to the commit of tag v<onramperIOS.version>.
-      # Record it in package.json (committed below) and refuse to publish unless
-      # that commit declares the products the podspec links. Review the recorded
-      # SHA in the release commit.
+      # 1.6.0 on: the podspec pins onramper-ios to the commit of tag
+      # v<onramperIOS.version>. Record it in package.json (committed below) and
+      # refuse to publish unless that commit declares the products the podspec
+      # links. This workflow's verify-version.js replaces the source's (not
+      # committed; also what `prepack` runs), since a release branch cut from
+      # an older tag finds the tag by the package's own version. Review the
+      # recorded SHA in the release commit.
       - name: Pin and verify the onramper-ios package
-        run: node scripts/verify-version.js --record
+        if: steps.ver.outputs.packaging == 'spm'
+        run: |
+          cp .release-tools/scripts/verify-version.js scripts/verify-version.js
+          node scripts/verify-version.js --record
 
+      # The 1.4 and 1.5 lines vendor the xcframework: their own scripts fetch
+      # the Core SDK release, record and check its checksum, and slim it.
+      - name: Fetch and verify the vendored xcframework
+        if: steps.ver.outputs.packaging == 'xcframework'
+        run: |
+          npm run fetch-xcframework
+          npm run verify-version
+          npm run slim-xcframework
+
+      # Releases only: a Release candidate is resolved by exact version alone.
       - name: Add the Compatibility matrix row
+        if: steps.ver.outputs.packaging == 'spm' && steps.ver.outputs.prerelease != 'true'
         env:
           HEADLESS_API: ${{ github.event.inputs.headless-api }}
-        run: node scripts/release.js matrix --headless-api "$HEADLESS_API"
+        run: |
+          if grep -q 'compatibility-matrix:start' README.md; then
+            node .release-tools/scripts/release.js matrix --headless-api "$HEADLESS_API"
+          else
+            echo "::warning::README.md on this branch has no Compatibility matrix; add the row on master."
+          fi
 
       - name: Test + build
         run: |
@@ -92,7 +150,7 @@ jobs:
           npx jest
           npm run test:native
           npm run build
-          npm run api:check
+          npm run --if-present api:check
 
       - name: Configure git
         run: |
@@ -102,17 +160,19 @@ jobs:
       - name: Commit + tag
         env:
           VERSION: ${{ github.event.inputs.version }}
+          BRANCH: ${{ steps.ver.outputs.branch }}
         run: |
           git add package.json README.md
           # package.json and README.md may already be at the target version (e.g. it
-          # was pre-populated on master), in which case there is nothing to
+          # was pre-populated on the branch), in which case there is nothing to
           # commit — that's fine. The tag is what the publish + podspec git
           # source need, so always create and push it.
           if git diff --cached --quiet; then
             echo "package.json and README.md already at v${VERSION}; nothing to commit."
           else
             git commit -m "chore(release): v${VERSION}"
-            git push origin master
+            # master, or release/X.Y for a Backport: never master for a Backport.
+            git push origin "HEAD:refs/heads/${BRANCH}"
           fi
           # Idempotent: a prior run that failed at publish may have already
           # created/pushed the tag. Skip if it exists (HEAD is unchanged in the
@@ -127,7 +187,8 @@ jobs:
       # Authenticates via trusted publishing (OIDC) — no npm token. The version
       # is staged, not live: a maintainer must approve it with 2FA on
       # npmjs.com (Staged Packages tab) or via `npm stage approve <stage-id>`.
-      # The dist-tag is fixed at staging time and cannot be changed on approval.
+      # The dist-tag is fixed at staging time and cannot be changed on approval:
+      # `latest`, `next` (Release candidate) or `release-X.Y` (Backport).
       - name: Stage npm publish
         env:
           NPM_TAG: ${{ steps.ver.outputs.dist_tag }}
@@ -148,7 +209,27 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ github.event.inputs.version }}
+          PRERELEASE: ${{ steps.ver.outputs.prerelease }}
+          LATEST: ${{ steps.ver.outputs.latest }}
         run: |
+          flags=(--verify-tag)
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
+          if [ "$LATEST" = true ]; then flags+=(--latest); else flags+=(--latest=false); fi
           gh release create "v${VERSION}" \
             --title "v${VERSION}" \
-            --notes-file "$RUNNER_TEMP/release-notes.md"
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            "${flags[@]}"
+
+      - name: Backport follow-up
+        if: steps.ver.outputs.branch != 'master'
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+          BRANCH: ${{ steps.ver.outputs.branch }}
+        run: |
+          {
+            echo
+            echo "### Backport v${VERSION} released from ${BRANCH}"
+            echo
+            echo "Open a pull request to master that copies the CHANGELOG entry and adds the"
+            echo "Compatibility matrix row for v${VERSION}."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -288,6 +288,8 @@ native app after upgrading; a JavaScript-only update cannot add the native gette
 
 `@onramper/onramper-react-native@X.Y.Z` embeds an `OnramperSDK` (iOS) release with the same major.minor, resolved from `onramper-ios` through Swift Package Manager. The patch number is the package's own: a fix in this package alone ships as the next patch, so `1.6.2` may embed `OnramperSDK@1.6.1`, and a normal `^1.6.1` range picks it up. Each [CHANGELOG](CHANGELOG.md) entry and the table below name the iOS SDK each version embeds; at runtime, `OnramperClient.sdkVersion` does.
 
+Release candidates (`X.Y.Z-rc.N`) are published under the `next` tag for early testing. A version range never picks them up; install one by its exact version.
+
 Handle unknown values in `switch` statements over our string unions (`OnramperErrorCode`, event and state kinds): a minor release can add a case. The CHANGELOG lists new cases.
 
 ### Compatibility matrix

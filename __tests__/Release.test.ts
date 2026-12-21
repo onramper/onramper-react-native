@@ -3,20 +3,84 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-const { addMatrixRow, matrixRows, planRelease, podspecIOSMinimum, releaseNotes } = require('../scripts/release.js');
+const {
+  addMatrixRow,
+  matrixRows,
+  packaging,
+  planRelease,
+  podspecIOSMinimum,
+  releaseNotes,
+} = require('../scripts/release.js');
 
 const root = path.join(__dirname, '..');
 const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
 
 describe('planRelease', () => {
+  const latest = { distTag: 'latest', branch: 'master', prerelease: false, latest: true };
+
   it('publishes a Core SDK release and a Wrapper-only patch to latest from master', () => {
-    const latest = { distTag: 'latest', branch: 'master', prerelease: false, latest: true };
     expect(planRelease({ version: '1.6.1', coreVersion: '1.6.1' })).toEqual(latest);
-    expect(planRelease({ version: '1.6.2', coreVersion: '1.6.1' })).toEqual(latest);
+    expect(planRelease({ version: '1.6.2', coreVersion: '1.6.1', sourceRef: 'master', npmLatest: '1.6.1' })).toEqual(
+      latest,
+    );
+    expect(planRelease({ version: '1.7.0', coreVersion: '1.7.0', npmLatest: '1.7.0-rc.2' })).toEqual(latest);
   });
 
   it('refuses a Wrapper version on another major.minor', () => {
     expect(() => planRelease({ version: '1.7.0', coreVersion: '1.6.1' })).toThrow('major.minor');
+  });
+
+  it('publishes a Release candidate to next from master, not marked latest', () => {
+    expect(planRelease({ version: '1.7.0-rc.1', coreVersion: '1.7.0-rc.1', npmLatest: '1.6.1' })).toEqual({
+      distTag: 'next',
+      branch: 'master',
+      prerelease: true,
+      latest: false,
+    });
+  });
+
+  it('publishes a Backport from release/X.Y to release-X.Y on that branch, never latest', () => {
+    expect(
+      planRelease({ version: '1.5.1', coreVersion: '1.5.1', sourceRef: 'release/1.5', npmLatest: '1.6.1' }),
+    ).toEqual({ distTag: 'release-1.5', branch: 'release/1.5', prerelease: false, latest: false });
+    expect(
+      planRelease({ version: '1.6.3', coreVersion: '1.6.2', sourceRef: 'release/1.6', npmLatest: '2.0.0' }),
+    ).toMatchObject({ distTag: 'release-1.6', branch: 'release/1.6', latest: false });
+  });
+
+  it('refuses a release from master at or below npm latest', () => {
+    expect(() => planRelease({ version: '1.5.1', coreVersion: '1.5.1', npmLatest: '1.6.1' })).toThrow(
+      'release it from release/1.5',
+    );
+    expect(() => planRelease({ version: '1.6.1', coreVersion: '1.6.1', npmLatest: '1.6.1' })).toThrow('not above');
+  });
+
+  it('refuses a mismatched or newest line, a Release candidate and other refs on a release branch', () => {
+    const backport = { coreVersion: '1.5.1', sourceRef: 'release/1.5', npmLatest: '1.6.1' };
+    expect(() => planRelease({ ...backport, version: '1.6.2', coreVersion: '1.6.1' })).toThrow('not on the 1.5');
+    expect(() => planRelease({ ...backport, version: '1.5.2-rc.1', coreVersion: '1.5.1' })).toThrow('from master');
+    expect(() =>
+      planRelease({ version: '1.6.2', coreVersion: '1.6.1', sourceRef: 'release/1.6', npmLatest: '1.6.1' }),
+    ).toThrow('1.6 is the latest Release line');
+    expect(() => planRelease({ version: '1.6.2', coreVersion: '1.6.1', sourceRef: 'feature/x' })).toThrow(
+      'master or release/X.Y',
+    );
+  });
+
+  it('requires the Core SDK version on lines that vendor the xcframework', () => {
+    const xcframework = { sourceRef: 'release/1.5', npmLatest: '1.6.1', kind: 'xcframework' };
+    expect(planRelease({ ...xcframework, version: '1.5.1', coreVersion: '1.5.1' }).distTag).toBe('release-1.5');
+    expect(() => planRelease({ ...xcframework, version: '1.5.1', coreVersion: '1.5.0' })).toThrow(
+      'must be the Core SDK version (1.5.0)',
+    );
+  });
+});
+
+describe('packaging', () => {
+  it('tells an SPM pin from a vendored xcframework', () => {
+    expect(packaging({ onramperIOS: { revision: 'abc' } })).toBe('spm');
+    expect(packaging({ onramperSDK: { checksum: 'abc' } })).toBe('xcframework');
+    expect(() => packaging({})).toThrow('neither');
   });
 });
 

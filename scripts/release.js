@@ -2,11 +2,12 @@
 // Release tooling for .github/workflows/release.yml. See CONTRIBUTING.md
 // "Releasing".
 //
-//   node scripts/release.js prepare --version 1.6.2 --core 1.6.1 [--notes <file>]
-//     Checks the version pair, sets package.json `version` and
-//     `onramperIOS.version`, and writes the CHANGELOG entry's notes (which must
-//     name the embedded Core SDK). Writes the npm dist-tag and the GitHub
-//     release flags to $GITHUB_OUTPUT when set.
+//   node scripts/release.js prepare --version 1.6.2 --core 1.6.1 \
+//       [--source-ref master] [--npm-latest 1.6.1] [--notes <file>]
+//     Decides how the release is published (planRelease), sets package.json
+//     `version` and `onramperIOS.version`, and writes the CHANGELOG entry's
+//     notes (which must name the embedded Core SDK). Writes the plan to
+//     $GITHUB_OUTPUT when set.
 //
 //   node scripts/release.js matrix [--headless-api "v1"]
 //     Adds this release's row to the README Compatibility matrix, after
@@ -17,9 +18,14 @@
 // Wrapper version: the Core SDK's major.minor with its own patch, so a
 // Wrapper-only fix on Core SDK 1.6.1 ships as 1.6.2 and reaches partners on a
 // normal `^` range.
+//
+// The workflow runs this file from its own commit on master against the
+// checkout of `source_ref` (the current directory): a release branch cut from
+// an old tag has old release tooling, or none.
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { compareVersions, parseVersion } = require('./semver.js');
 const { checkVersions, fetchManifest, stripePin } = require('./verify-version.js');
 
 const ROOT = process.cwd();
@@ -27,11 +33,63 @@ const MATRIX_START = '<!-- compatibility-matrix:start -->';
 const MATRIX_END = '<!-- compatibility-matrix:end -->';
 const MATRIX_COLUMNS = ['Wrapper version', 'Core SDK version', 'iOS minimum', 'Headless API', 'Stripe iOS SDK'];
 
-// How a release is published.
-function planRelease({ version, coreVersion }) {
+// How the source embeds the Core SDK: `spm`, an onramper-ios commit pinned
+// through Swift Package Manager (1.6.0 on), or `xcframework`, a vendored,
+// checksum-verified binary (the 1.4 and 1.5 lines), whose own scripts fetch
+// the Core SDK release with the package's version.
+function packaging(pkg) {
+  if (pkg.onramperIOS) return 'spm';
+  if (pkg.onramperSDK) return 'xcframework';
+  throw new Error('package.json has neither onramperIOS (SPM pin) nor onramperSDK (vendored xcframework).');
+}
+
+// How a release is published, from what is released and where from:
+// - from master, X.Y.Z: npm `latest`, release commit on master, GitHub
+//   release marked latest;
+// - from master, X.Y.Z-rc.N (Release candidate): npm `next`, release commit
+//   on master, GitHub prerelease not marked latest;
+// - from release/X.Y, X.Y.Z (Backport): npm `release-X.Y` (npm refuses a
+//   dist-tag that parses as a version range, like `1.5`), release commit on
+//   release/X.Y, GitHub release not marked latest. Never `latest`.
+// `npmLatest` (npm's current `latest`) keeps master from publishing below it
+// and release/X.Y from being the latest line.
+function planRelease({ version, coreVersion, sourceRef = 'master', npmLatest, kind = 'spm' }) {
   checkVersions(version, coreVersion);
-  if (version.includes('-')) throw new Error(`${version} is a prerelease; this workflow releases X.Y.Z.`);
-  return { distTag: 'latest', branch: 'master', prerelease: false, latest: true };
+  if (kind === 'xcframework' && version !== coreVersion) {
+    throw new Error(
+      `This line vendors the Core SDK and fetches it by the package's version: the Wrapper version must be the Core SDK version (${coreVersion}), not ${version}.`,
+    );
+  }
+  const v = parseVersion(version);
+  const latest = npmLatest ? parseVersion(npmLatest) : null;
+  if (npmLatest && !latest) throw new Error(`npm latest ${npmLatest} is not semver.`);
+  const isCandidate = v.prerelease.length > 0;
+
+  if (sourceRef === 'master') {
+    if (latest && compareVersions(v, latest) <= 0) {
+      throw new Error(
+        `${version} is not above npm latest (${npmLatest}). A fix for an older line is a Backport: release it from ` +
+          `release/${v.major}.${v.minor}.`,
+      );
+    }
+    return isCandidate
+      ? { distTag: 'next', branch: 'master', prerelease: true, latest: false }
+      : { distTag: 'latest', branch: 'master', prerelease: false, latest: true };
+  }
+
+  const line = /^release\/(\d+)\.(\d+)$/.exec(sourceRef);
+  if (!line) throw new Error(`source_ref must be master or release/X.Y, not ${sourceRef}.`);
+  const [major, minor] = [Number(line[1]), Number(line[2])];
+  if (v.major !== major || v.minor !== minor) {
+    throw new Error(`${version} is not on the ${major}.${minor} Release line of ${sourceRef}.`);
+  }
+  if (isCandidate) throw new Error('Release candidates are released from master, not from a release branch.');
+  if (latest && (major > latest.major || (major === latest.major && minor >= latest.minor))) {
+    throw new Error(
+      `${major}.${minor} is the latest Release line (npm latest ${npmLatest}): release it from master. release/X.Y is for Backports to older lines.`,
+    );
+  }
+  return { distTag: `release-${major}.${minor}`, branch: sourceRef, prerelease: false, latest: false };
 }
 
 // The CHANGELOG entry `## [version]`, which must name the embedded Core SDK
@@ -120,12 +178,19 @@ function writeOutputs(outputs) {
 function prepare() {
   const version = option('version');
   const coreVersion = option('core');
-  const plan = planRelease({ version, coreVersion });
+  const pkg = readJSON('package.json');
+  const kind = packaging(pkg);
+  const plan = planRelease({
+    version,
+    coreVersion,
+    sourceRef: option('source-ref') || 'master',
+    npmLatest: option('npm-latest') || undefined,
+    kind,
+  });
   const notes = releaseNotes(fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8'), version, coreVersion);
 
-  const pkg = readJSON('package.json');
   pkg.version = version;
-  pkg.onramperIOS = { ...pkg.onramperIOS, version: coreVersion };
+  if (kind === 'spm') pkg.onramperIOS = { ...pkg.onramperIOS, version: coreVersion };
   fs.writeFileSync(path.join(ROOT, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
 
   const notesFile = option('notes');
@@ -135,6 +200,7 @@ function prepare() {
     branch: plan.branch,
     prerelease: plan.prerelease,
     latest: plan.latest,
+    packaging: kind,
   });
 }
 
@@ -172,4 +238,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { addMatrixRow, matrixRows, planRelease, podspecIOSMinimum, releaseNotes };
+module.exports = { addMatrixRow, matrixRows, packaging, planRelease, podspecIOSMinimum, releaseNotes };

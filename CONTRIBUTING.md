@@ -63,9 +63,36 @@ At runtime the iOS SDK reports this package as `X-Onramper-Wrapper: rn-<version>
 
 ## Releasing
 
-Run the **Release** workflow (`.github/workflows/release.yml`) from `master`:
+Run the **Release** workflow (`.github/workflows/release.yml`), always from `master`; its `source_ref` input picks what is released:
 
-1. Merge the CHANGELOG entry `## [<version>]` first. It starts by naming the Core SDK: ``Wraps `OnramperSDK@<core version>` …``.
-2. Inputs: **ios-version**, the Core SDK version to embed (its onramper-ios release must exist), and **version**, the Wrapper version. **headless-api** fills the matrix's "Headless API" cell; leave it blank to copy the previous release's.
-3. The workflow refuses a version already on npm or on another major.minor, sets `version` and `onramperIOS.version`, records `onramperIOS.revision`, adds the Compatibility matrix row, runs the checks, commits `chore(release): v<version>` (package.json, README.md), tags `v<version>`, stages the npm publish (`latest`) and creates the GitHub release.
+| Release | `source_ref` | `version` | npm dist-tag | Release commit on | GitHub release |
+| -- | -- | -- | -- | -- | -- |
+| Normal | `master` | `X.Y.Z` | `latest` | `master` | latest |
+| Release candidate | `master` | `X.Y.Z-rc.N` | `next` | `master` | prerelease, not latest |
+| Backport | `release/X.Y` | `X.Y.Z` | `release-X.Y` | `release/X.Y` | not latest |
+
+1. Merge the CHANGELOG entry `## [<version>]` into `source_ref` first. It starts by naming the Core SDK: ``Wraps `OnramperSDK@<core version>` …``.
+2. Inputs: **source_ref**; **ios-version**, the Core SDK version to embed (its onramper-ios release must exist); **version**, the Wrapper version. **headless-api** fills the matrix's "Headless API" cell; leave it blank to copy the previous release's.
+3. The workflow refuses a version already on npm, on another major.minor, from `master` at or below npm's `latest`, or from a `release/X.Y` that isn't an older line. It sets `version` and `onramperIOS.version`, records `onramperIOS.revision`, adds the Compatibility matrix row (not for a Release candidate), runs the checks, commits `chore(release): v<version>` (package.json, README.md) to the branch in the table, tags `v<version>`, stages the npm publish with the dist-tag in the table and creates the GitHub release.
 4. Approve the staged publish with 2FA (npmjs.com → Staged Packages, or `npm stage approve <id>`). Review the recorded `onramperIOS.revision` in the release commit.
+
+The version checks, release notes and Compatibility matrix come from the workflow's own commit on `master`; the code, its tests, build and packaging from `source_ref`, since that's what ships.
+
+### Release candidates
+
+`X.Y.Z-rc.N`, cut on demand: for a major, a risky minor, or a partner's early access, to test the published package, the example apps and partners' builds before the stable release. Run the workflow from `master` with `source_ref: master` and `version: 1.7.0-rc.1`, embedding a Core SDK of the same major.minor (a Core SDK Release candidate, or a release). The CHANGELOG entry `## [1.7.0-rc.1]` is required like any other. npm's `next` dist-tag points at it; `latest` is untouched, so partners get it only by asking for it: `npm install @onramper/onramper-react-native@1.7.0-rc.1`. The stable `1.7.0` follows from `master` as usual.
+
+### Backports
+
+The latest Release line gets every fix. An older line gets a Backport only by exception: a security or payment-blocking bug, for a named partner who can't upgrade in time, approved by two of Egor, Panos and Shayne on the Linear ticket. Only lines from 1.4 on.
+
+1. Fix on `master` first, then `git cherry-pick -x` into `release/X.Y` through a pull request. A bug that exists only in the old line is fixed on `release/X.Y` directly; the pull request says why `master` is unaffected.
+2. `release/X.Y` is created from the line's latest tag the first time it's needed, never ahead of time: `git push origin v1.6.1:refs/heads/release/1.6`.
+3. The CHANGELOG entry `## [<version>]` goes into the same pull request.
+4. Run the workflow from `master` with `source_ref: release/X.Y`. The package is published with dist-tag `release-X.Y` (npm refuses dist-tags that parse as a version range, like `1.5`), never `latest`; the release commit goes to `release/X.Y`, never `master`; the GitHub release is not marked latest. Partners install it with `npm install @onramper/onramper-react-native@release-1.6` or the exact version.
+5. Open a pull request to `master` that copies the CHANGELOG entry and adds the Compatibility matrix row (the job summary reminds you).
+
+How each line embeds the Core SDK decides what a Backport can be:
+
+- **1.6 on** pin onramper-ios over Swift Package Manager. Any Backport works, Wrapper-only ones included. A branch cut from a tag before this release tooling (1.6.0, 1.6.1) has an older `scripts/verify-version.js`; the workflow uses its own for the release, but the branch's CI keeps the old one, which finds the Core SDK by the package's version. Cherry-pick the "Wrapper version with its own patch" commit into the first Backport pull request so the branch's own checks agree.
+- **1.4 and 1.5** vendor the xcframework and fetch it with their own scripts, by the package's version: a Backport there embeds a new Core SDK release with the same version (Core SDK 1.5.1 → RN 1.5.1); the workflow refuses a Wrapper-only one.
