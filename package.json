@@ -43,6 +43,9 @@
     "test": "jest",
     "test:native": "bash scripts/test-native.sh",
     "typecheck": "tsc --noEmit",
+    "api:report": "bob build && api-extractor run --local",
+    "api:check": "api-extractor run",
+    "api:gate": "node scripts/api-gate.js",
     "nitrogen": "nitrogen && node scripts/sync-view-config.js",
     "prepare": "bob build",
     "prepack": "node scripts/verify-version.js",
@@ -63,6 +66,7 @@
   "license": "Apache-2.0",
   "homepage": "https://github.com/onramper/onramper-react-native#readme",
   "onramperIOS": {
+    "version": "1.6.1",
     "revision": "41aeb19355f08b334fe01f5cdb0e95572f00531a"
   },
   "peerDependencies": {
@@ -73,6 +77,7 @@
   "devDependencies": {
     "@biomejs/biome": "^1.9.0",
     "@expo/config-plugins": "^10.0.0",
+    "@microsoft/api-extractor": "^7.61.1",
     "@types/jest": "^29.5.14",
     "@types/react": "~19.2.0",
     "@types/react-test-renderer": "^19.3.0",

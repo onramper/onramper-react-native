@@ -2,9 +2,12 @@
 // Verifies the onramper-ios release this package resolves. The podspec pins
 // onramper-ios through Swift Package Manager to the commit recorded in
 // package.json `onramperIOS.revision`, which must be the commit of tag
-// v<version> (this package's version without a prerelease suffix).
+// v<onramperIOS.version>, the Core SDK version this package embeds.
 //
 // Checks:
+//   - the Wrapper version (package.json `version`) has the Core SDK version's
+//     major.minor; its patch is its own, so Wrapper 1.6.2 may embed Core SDK
+//     1.6.1, and a Release candidate 1.7.0-rc.1 embeds a 1.7 Core SDK;
 //   - the tag exists and still points at the recorded commit (a moved or
 //     re-created tag fails here instead of silently changing what apps build);
 //   - that commit's Package.swift declares every product the podspec can link
@@ -25,6 +28,42 @@ const REPO_URL = `https://github.com/${REPO}`;
 // Keep in sync with OnramperSPM.products in onramper_spm.rb.
 const PRODUCTS = ['OnramperSDK', 'OnramperStripe'];
 const PKG_PATH = path.join(__dirname, '..', 'package.json');
+
+// A Wrapper or Core SDK version: X.Y.Z, or a Release candidate X.Y.Z-rc.N.
+const VERSION = /^(\d+)\.(\d+)\.(\d+)(-rc\.\d+)?$/;
+
+// Throws unless the Wrapper version and the embedded Core SDK version are well
+// formed and share major.minor. A stable Wrapper never embeds a Core SDK
+// Release candidate.
+function checkVersions(wrapperVersion, coreVersion) {
+  const wrapper = VERSION.exec(String(wrapperVersion));
+  if (!wrapper) throw new Error(`Wrapper version ${wrapperVersion} is not X.Y.Z or X.Y.Z-rc.N.`);
+  const core = VERSION.exec(String(coreVersion ?? ''));
+  if (!core) {
+    throw new Error(`package.json onramperIOS.version (${coreVersion ?? 'missing'}) is not a Core SDK version X.Y.Z.`);
+  }
+  if (wrapper[1] !== core[1] || wrapper[2] !== core[2]) {
+    throw new Error(
+      `Wrapper version ${wrapperVersion} must have the major.minor of the Core SDK it embeds (${coreVersion}): ` +
+        `${core[1]}.${core[2]}.x.`,
+    );
+  }
+  if (Number(wrapper[3]) < Number(core[3])) {
+    throw new Error(
+      `Wrapper version ${wrapperVersion} has a lower patch than the Core SDK it embeds (${coreVersion}).`,
+    );
+  }
+  if (core[4] && !wrapper[4]) {
+    throw new Error(
+      `Wrapper version ${wrapperVersion} is stable but embeds Core SDK Release candidate ${coreVersion}.`,
+    );
+  }
+}
+
+// The exact Stripe iOS SDK version a Core SDK manifest pins, if any.
+function stripePin(manifest) {
+  return /stripe-ios-spm"\s*,\s*exact:\s*"([^"]+)"/.exec(manifest)?.[1] ?? null;
+}
 
 function missingProducts(manifest) {
   return PRODUCTS.filter((name) => !new RegExp(`\\.library\\(\\s*name:\\s*"${name}"`).test(manifest));
@@ -55,7 +94,8 @@ async function fetchManifest(revision) {
 async function main() {
   const record = process.argv.includes('--record');
   const pkg = JSON.parse(fs.readFileSync(PKG_PATH, 'utf8'));
-  const version = String(pkg.version).split('-')[0];
+  const coreVersion = pkg.onramperIOS?.version;
+  checkVersions(pkg.version, coreVersion);
 
   const override = process.env.ONRAMPER_IOS_PACKAGE_URL;
   if (override?.startsWith('file://')) {
@@ -66,7 +106,7 @@ async function main() {
     return;
   }
 
-  const tag = `v${version}`;
+  const tag = `v${coreVersion}`;
   const output = execFileSync('git', ['ls-remote', REPO_URL, `refs/tags/${tag}`, `refs/tags/${tag}^{}`], {
     encoding: 'utf8',
   });
@@ -101,4 +141,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { missingProducts, tagCommit, PRODUCTS };
+module.exports = { checkVersions, fetchManifest, missingProducts, stripePin, tagCommit, PRODUCTS };

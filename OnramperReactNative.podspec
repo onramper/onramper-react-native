@@ -37,7 +37,7 @@ Pod::Spec.new do |s|
   # The iOS SDK reports which Wrapper runs it (X-Onramper-Wrapper: rn-<version>,
   # diagnostics only). The version is this package's own, written here at
   # `pod install` from package.json, so it always matches the installed package,
-  # wrapper-only X.Y.Z-N releases included. ios/generated/ is in neither git nor
+  # Wrapper-only patches included. ios/generated/ is in neither git nor
   # the npm package. Rewritten only when the version changes, so builds stay
   # incremental.
   wrapper_version_file = File.join(__dir__, 'ios', 'generated', 'OnramperWrapperVersion.swift')
@@ -53,9 +53,10 @@ Pod::Spec.new do |s|
   # The iOS SDK comes from its public Swift package, like in a native app:
   # `OnramperSDK` (prebuilt binary, no dependencies) plus one product per
   # provider (`OnramperStripe` brings Stripe's iOS SDK, pinned by onramper-ios).
-  # Each release of this package wraps the iOS SDK release with the same number.
-  # It is pinned to the commit of that onramper-ios tag (package.json
-  # onramperIOS.revision, recorded and checked by scripts/verify-version.js),
+  # Each release of this package embeds the iOS SDK release in package.json
+  # onramperIOS.version (same major.minor; the patch may differ). It is pinned
+  # to the commit of that onramper-ios tag (onramperIOS.revision, recorded and
+  # checked by scripts/verify-version.js),
   # not to the tag, so a moved tag can't change what apps build. That commit's
   # Package.swift in turn pins the binary by checksum.
   # React Native's spm_dependency helper (RN >= 0.75) records the package here;
