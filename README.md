@@ -13,7 +13,7 @@ cd ios && pod install
 
 Requires React Native 0.79+, `react-native-nitro-modules` 0.35+, the **New Architecture**, CocoaPods 1.10+, **Xcode 26+**, and an iOS **16.0+** deployment target. Works in **bare React Native (no Expo required)** and **Expo** apps — not Expo Go, since the package includes native code.
 
-The iOS SDK isn't inside the npm package. `pod install` adds the public [`onramper-ios`](https://github.com/onramper/onramper-ios) Swift package to the pod, pinned to the commit of the release with this package's version through React Native's `spm_dependency` helper, and Xcode downloads it on the first build, like in a native app. It also adds an **"[onramper-react-native] Embed OnramperSDK"** build phase to your app target, which copies `OnramperSDK.framework` into the app.
+The iOS SDK isn't inside the npm package. `pod install` adds the public [`onramper-ios`](https://github.com/onramper/onramper-ios) Swift package to the pod, pinned to the commit of the iOS SDK release this package version embeds (see the [Compatibility matrix](#compatibility-matrix)) through React Native's `spm_dependency` helper, and Xcode downloads it on the first build, like in a native app. It also adds an **"[onramper-react-native] Embed OnramperSDK"** build phase to your app target, which copies `OnramperSDK.framework` into the app.
 
 **Expo apps** — add the bundled config plugin to `app.json`, then prebuild:
 
@@ -278,15 +278,42 @@ const sdkVersion = OnramperClient.sdkVersion; // e.g. "1.3.1"
 
 This is a synchronous, read-only property. It needs no client instance, API key,
 SDK session, or initialization. Use it in diagnostics and support screens;
-read the RN package version separately from its `package.json`. Wrapper-only
-releases can have a different version from their bundled native SDK.
+read the RN package version separately from its `package.json`. The two share
+major.minor but not always the patch: RN 1.6.2, for example, would embed iOS SDK 1.6.1.
 
 Available on iOS with RN package 1.3.1 or newer. Run `pod install` and rebuild the
 native app after upgrading; a JavaScript-only update cannot add the native getter.
 
 ## Versioning
 
-`@onramper/onramper-react-native@X.Y.Z` always uses `OnramperSDK@X.Y.Z` (iOS), resolved from `onramper-ios` through Swift Package Manager. Wrapper-only patches are published as `X.Y.Z-N` pre-releases (`npm install @onramper/onramper-react-native@next` to opt in).
+`@onramper/onramper-react-native@X.Y.Z` embeds an `OnramperSDK` (iOS) release with the same major.minor, resolved from `onramper-ios` through Swift Package Manager. The patch number is the package's own: a fix in this package alone ships as the next patch, so `1.6.2` may embed `OnramperSDK@1.6.1`, and a normal `^1.6.1` range picks it up. Each [CHANGELOG](CHANGELOG.md) entry and the table below name the iOS SDK each version embeds; at runtime, `OnramperClient.sdkVersion` does.
+
+Handle unknown values in `switch` statements over our string unions (`OnramperErrorCode`, event and state kinds): a minor release can add a case. The CHANGELOG lists new cases.
+
+### Compatibility matrix
+
+Newest first. 1.2.2-1 is the last release of the old scheme, where a package-only fix was a prerelease of the iOS SDK's version.
+
+<!-- compatibility-matrix:start -->
+| Wrapper version | Core SDK version | iOS minimum | Headless API | Stripe iOS SDK |
+| -- | -- | -- | -- | -- |
+| 1.6.1 | 1.6.1 | 16.0 | v1, v2 (Stripe) | 26.15.1 |
+| 1.6.0 | 1.6.0 | 16.0 | v1, v2 (Stripe) | 26.15.1 |
+| 1.5.0 | 1.5.0 | 16.0 | v1, v2 (Stripe) | 26.15.1 |
+| 1.4.1 | 1.4.1 | 16.0 | v1 | — |
+| 1.4.0 | 1.4.0 | 16.0 | v1 | — |
+| 1.3.1 | 1.3.1 | 16.0 | v1 | — |
+| 1.3.0 | 1.3.0 | 16.0 | v1 | — |
+| 1.2.2-1 | 1.2.2 | 16.0 | v1 | — |
+| 1.2.2 | 1.2.2 | 16.0 | v1 | — |
+| 1.2.1 | 1.2.1 | 16.0 | v1 | — |
+| 1.2.0 | 1.2.0 | 16.0 | v1 | — |
+| 1.1.1 | 1.1.1 | 16.0 | v1 | — |
+| 1.1.0 | 1.1.0 | 16.0 | v1 | — |
+| 1.0.1 | 1.0.1 | 16.0 | v1 | — |
+<!-- compatibility-matrix:end -->
+
+*Core SDK version*: the `OnramperSDK` (iOS) release inside. *iOS minimum*: the deployment target the pod requires (Expo apps need 16.4, Expo SDK 56's own minimum). *Headless API*: the Onramper Headless API majors the iOS SDK calls (`/headless/v1`; the Stripe checkout also uses `/headless/v2`). *Stripe iOS SDK*: the exact Stripe version pinned for the [Stripe checkout](#stripe-checkout-experimental); with 1.6.0 and newer, Swift Package Manager resolves it even when the Stripe provider is off.
 
 ## Privacy manifest
 

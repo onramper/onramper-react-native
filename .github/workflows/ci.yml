@@ -32,8 +32,8 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
-      # Fails until onramper-ios has a tag for package.json's version: the
-      # podspec resolves exactly that version through SPM.
+      # Fails until onramper-ios has a tag for package.json's
+      # onramperIOS.version: the podspec resolves exactly that release through SPM.
       - run: npm run verify-version
       - name: Test native prepared-intent lifecycle
         run: npm run test:native

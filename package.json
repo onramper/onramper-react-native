@@ -66,6 +66,7 @@
   "license": "Apache-2.0",
   "homepage": "https://github.com/onramper/onramper-react-native#readme",
   "onramperIOS": {
+    "version": "1.6.1",
     "revision": "41aeb19355f08b334fe01f5cdb0e95572f00531a"
   },
   "peerDependencies": {

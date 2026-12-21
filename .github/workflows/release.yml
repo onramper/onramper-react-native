@@ -1,13 +1,21 @@
 name: Release
 
+# Wrapper version: the Core SDK's major.minor with its own patch. A release
+# that embeds a new Core SDK usually has the Core SDK's version (1.6.1 on
+# 1.6.1); a Wrapper-only fix is the next patch on the same Core SDK (1.6.2 on
+# 1.6.1). See CONTRIBUTING.md "Releasing".
+
 on:
   workflow_dispatch:
     inputs:
       ios-version:
-        description: 'iOS SDK release tag to bundle (e.g. 1.0.0)'
+        description: 'Core SDK (onramper-ios) version to embed, e.g. 1.6.1'
         required: true
-      prerelease:
-        description: 'Pre-release suffix for wrapper-only patches (blank for normal release)'
+      version:
+        description: 'Wrapper version to release, e.g. 1.6.2: same major.minor as the Core SDK'
+        required: true
+      headless-api:
+        description: 'Compatibility matrix "Headless API" cell (blank: same as the previous release)'
         required: false
         default: ''
 
@@ -43,72 +51,39 @@ jobs:
             "https://github.com/onramper/onramper-ios/releases/download/v${IOS_VERSION}/OnramperSDK.xcframework.zip" \
             || { echo "No iOS release for v${IOS_VERSION}"; exit 1; }
 
-      - name: Compute target version
-        id: ver
-        env:
-          BASE: ${{ github.event.inputs.ios-version }}
-          PR: ${{ github.event.inputs.prerelease }}
-        run: |
-          if [ -z "$PR" ]; then
-            echo "version=${BASE}" >> "$GITHUB_OUTPUT"
-            echo "tag=latest" >> "$GITHUB_OUTPUT"
-          else
-            echo "version=${BASE}-${PR}" >> "$GITHUB_OUTPUT"
-            echo "tag=next" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Refuse if already published
         env:
-          VERSION: ${{ steps.ver.outputs.version }}
+          VERSION: ${{ github.event.inputs.version }}
         run: |
           if npm view "@onramper/onramper-react-native@${VERSION}" version 2>/dev/null; then
             echo "Version ${VERSION} already on npm."; exit 1
           fi
 
-      - name: Validate SDK pin + bump package.json
+      # Refuses a Wrapper version without the Core SDK's major.minor, and a
+      # CHANGELOG entry that doesn't name the Core SDK (`OnramperSDK@<version>`).
+      # Sets package.json version and onramperIOS.version, writes the release
+      # notes, and decides the npm dist-tag.
+      - name: Check versions + bump package.json
+        id: ver
         env:
-          VERSION: ${{ steps.ver.outputs.version }}
+          VERSION: ${{ github.event.inputs.version }}
           IOS_VERSION: ${{ github.event.inputs.ios-version }}
-        run: |
-          node <<'NODE'
-          const fs = require('node:fs');
-          const p = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-          const baseVersion = typeof p.version === 'string' ? p.version.split('-')[0] : '';
-
-          if (baseVersion !== process.env.IOS_VERSION) {
-            console.error(`package.json base version ${baseVersion || '(missing)'} does not match iOS version ${process.env.IOS_VERSION}.`);
-            process.exit(1);
-          }
-
-          p.version = process.env.VERSION;
-          fs.writeFileSync('package.json', `${JSON.stringify(p, null, 2)}\n`);
-          NODE
-
-      - name: Prepare release notes
-        env:
-          VERSION: ${{ steps.ver.outputs.version }}
-        run: |
-          node <<'NODE'
-          const fs = require('node:fs');
-          const changelog = fs.readFileSync('CHANGELOG.md', 'utf8');
-          const heading = `## [${process.env.VERSION}]`;
-          const sections = changelog.split(/^## /m).slice(1);
-          const section = sections.find(value => `## ${value.split('\n')[0]}` === heading);
-          if (!section) throw new Error(`Missing changelog entry for ${process.env.VERSION}`);
-          const notes = section.slice(section.indexOf('\n') + 1).trim();
-          if (!notes) throw new Error(`Empty changelog entry for ${process.env.VERSION}`);
-          fs.writeFileSync(`${process.env.RUNNER_TEMP}/release-notes.md`, `${notes}\n`);
-          NODE
+        run: node scripts/release.js prepare --version "$VERSION" --core "$IOS_VERSION" --notes "$RUNNER_TEMP/release-notes.md"
 
       - name: Install dependencies
         run: npm ci
 
-      # The podspec pins onramper-ios to the commit of tag v<version>. Record
-      # it in package.json (committed below) and refuse to publish unless that
-      # commit declares the products the podspec links. Review the recorded
+      # The podspec pins onramper-ios to the commit of tag v<onramperIOS.version>.
+      # Record it in package.json (committed below) and refuse to publish unless
+      # that commit declares the products the podspec links. Review the recorded
       # SHA in the release commit.
       - name: Pin and verify the onramper-ios package
         run: node scripts/verify-version.js --record
+
+      - name: Add the Compatibility matrix row
+        env:
+          HEADLESS_API: ${{ github.event.inputs.headless-api }}
+        run: node scripts/release.js matrix --headless-api "$HEADLESS_API"
 
       - name: Test + build
         run: |
@@ -126,15 +101,15 @@ jobs:
 
       - name: Commit + tag
         env:
-          VERSION: ${{ steps.ver.outputs.version }}
+          VERSION: ${{ github.event.inputs.version }}
         run: |
-          git add package.json
-          # package.json may already be at the target version and revision (e.g. it
+          git add package.json README.md
+          # package.json and README.md may already be at the target version (e.g. it
           # was pre-populated on master), in which case there is nothing to
           # commit — that's fine. The tag is what the publish + podspec git
           # source need, so always create and push it.
           if git diff --cached --quiet; then
-            echo "package.json already at v${VERSION}; nothing to commit."
+            echo "package.json and README.md already at v${VERSION}; nothing to commit."
           else
             git commit -m "chore(release): v${VERSION}"
             git push origin master
@@ -155,8 +130,8 @@ jobs:
       # The dist-tag is fixed at staging time and cannot be changed on approval.
       - name: Stage npm publish
         env:
-          NPM_TAG: ${{ steps.ver.outputs.tag }}
-          VERSION: ${{ steps.ver.outputs.version }}
+          NPM_TAG: ${{ steps.ver.outputs.dist_tag }}
+          VERSION: ${{ github.event.inputs.version }}
         run: |
           set -o pipefail
           npm stage publish --tag "$NPM_TAG" --access public 2>&1 | tee stage-publish.log
@@ -172,7 +147,7 @@ jobs:
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ steps.ver.outputs.version }}
+          VERSION: ${{ github.event.inputs.version }}
         run: |
           gh release create "v${VERSION}" \
             --title "v${VERSION}" \
