@@ -1,0 +1,50 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/api-extractor/v7/api-extractor.schema.json",
+  // Public API snapshot: the published typings (`types` in package.json, built
+  // by `bob build`) reduced to a report, etc/onramper-react-native.api.md.
+  // `npm run api:report` regenerates it; CI fails when the committed report is
+  // stale (`npm run api:check`) and gates breaking changes (scripts/api-gate.js).
+  "projectFolder": ".",
+  "mainEntryPointFilePath": "<projectFolder>/lib/typescript/commonjs/src/index.d.ts",
+  "bundledPackages": [],
+  "newlineKind": "lf",
+  "compiler": {
+    // Only what's needed to read the typings, so the same config also reads
+    // the typings of an older release tag (scripts/api-gate.js).
+    "overrideTsconfig": {
+      "compilerOptions": {
+        "target": "esnext",
+        "lib": ["dom", "esnext"],
+        "jsx": "react-native",
+        "module": "esnext",
+        "moduleResolution": "node",
+        "esModuleInterop": true,
+        "strict": true,
+        "skipLibCheck": true
+      },
+      "files": ["<projectFolder>/lib/typescript/commonjs/src/index.d.ts"]
+    }
+  },
+  "apiReport": {
+    "enabled": true,
+    "reportFileName": "onramper-react-native.api.md",
+    "reportFolder": "<projectFolder>/etc/",
+    "reportTempFolder": "<projectFolder>/temp/"
+  },
+  "docModel": { "enabled": false },
+  "dtsRollup": { "enabled": false },
+  "tsdocMetadata": { "enabled": false },
+  "messages": {
+    "compilerMessageReporting": {
+      "default": { "logLevel": "warning" }
+    },
+    "extractorMessageReporting": {
+      "default": { "logLevel": "warning", "addToApiReportFile": true },
+      // The package doesn't use @public/@beta release tags.
+      "ae-missing-release-tag": { "logLevel": "none" }
+    },
+    "tsdocMessageReporting": {
+      "default": { "logLevel": "none" }
+    }
+  }
+}

@@ -117,6 +117,7 @@ jobs:
           npx jest
           npm run test:native
           npm run build
+          npm run api:check
 
       - name: Configure git
         run: |

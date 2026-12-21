@@ -1,0 +1,39 @@
+name: Public API
+
+# The Public API snapshot (etc/onramper-react-native.api.md) must match the
+# published typings, and a pull request must not break the API of the last
+# release unless it is a major bump or carries the `sdk-api-break-approved`
+# label. Its own workflow so that adding or removing the label re-runs only
+# this check. See CONTRIBUTING.md "Public API".
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  push:
+    branches: [master, 'release/**']
+
+jobs:
+  public-api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The gate compares with the last release tag.
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      # `prepare` builds the published typings (bob build) that the report reads.
+      - run: npm ci
+      - name: Snapshot is current
+        run: |
+          npm run api:check || {
+            echo "::error file=etc/onramper-react-native.api.md::The Public API snapshot is stale. Run 'npm run api:report' and commit etc/onramper-react-native.api.md."
+            exit 1
+          }
+      - name: Breaking-change gate
+        if: github.event_name == 'pull_request'
+        env:
+          API_BREAK_APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'sdk-api-break-approved') }}
+        run: npm run api:gate
